@@ -70,6 +70,7 @@
 | 項目 | 規約 |
 |---|---|
 | `linear.project` | リポジトリ名(`owner/name` の `name`)と同名。無ければワークフローが作る |
+| `linear.show_issue_id` | true。Linear のワークスペースと GitHub リポジトリの持ち主が別で、Issue ID をブランチ名や PR に出したくないリポジトリでは false にする(Linear の GitHub 連携による自動の紐付け・Done 遷移は使えなくなり、ワーカーが Linear 側で行う) |
 | `linear.labels` | `needs-human` / `needs-local` / `needs-unity`。ラベルを付ける判断はワーカーが行う(着手後に実機が必要と分かった Issue に自分で付けて手放す) |
 | `checks.fast` | 空。空ならワーカーが CI 定義・`package.json` 等から lint / typecheck / test 相当を推定して実行する。固定したいコマンドがあれば入れる |
 | `checks.unity_ci` | null。Unity テストをセルフホストランナーの CI で回すリポジトリでは `{"workflow": "ci.yml", "platform": "linux"}` のように入れる(`docs/onprem-unity-runner.md`)。入れると `needs-unity` の Issue がワーカーの対象になる |

@@ -4,6 +4,7 @@
   "linear": {
     "team": "<Linear チーム名>",
     "project": null,
+    "show_issue_id": true,
     "labels": {
       "needs_human": "needs-human",
       "needs_local": "needs-local",

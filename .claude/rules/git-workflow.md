@@ -5,6 +5,8 @@
 Linear 連携・自動マージ・ブランチ構成など「リポジトリごとに有無が変わる」項目は
 `.claude/orchestration.json`(雛形: `.claude/skills/linear-worker/templates/orchestration-config.json`)
 の設定で切り替える。旧パス `.kiro/orchestration/config.json` も読む(新パスが無ければ旧パス、両方あれば新パス)。ファイルが無いリポジトリでは Linear 連携なし・自動マージなし・単一ブランチ運用として扱う。
+linear-worker がリポジトリの外の config を渡されて起動した場合(外部ハーネス。`linear-worker/SKILL.md`「実行環境の宣言」)は、
+その config を読み、自動マージなしとして扱う。
 
 - Linear をタスクキューとする自律運用(定期実行)は `.claude/skills/linear-worker/SKILL.md` に従う。
   対象チーム・ラベル・自動マージ可否などリポジトリ固有の値は `.claude/orchestration.json` に置き、
@@ -64,6 +66,10 @@ Linear 連携・自動マージ・ブランチ構成など「リポジトリご�
     割り当てている場合は、割り当てブランチをそのまま使い、PR タイトルの Issue ID・本文の
     `Fixes <ISSUE-ID>`・Linear MCP での PR 添付で紐付けを補う
     (`.claude/skills/linear-worker/SKILL.md` §2 手順 4〜5)。
+    **Issue ID を出さないリポジトリ**(config の `linear.show_issue_id` が false): `<type>/<topic>` にし、
+    Issue ID・Issue の URL をコミットメッセージ・PR のタイトル / 本文 / コメントにも書かない
+    (`Fixes <ISSUE-ID>` も書かない)。紐付けは Linear MCP で PR の URL を Issue に添付して行い、
+    マージ後の Done は手動で行う。push の前に `check_issue_refs.py` で確かめる(同 §4 一次ゲート)。
   - **Linear 連携なし**: `<type>/<topic>`(例: `feature/spec-run-retry`)
 - Linear 連携ありの場合、Issue タイトルと PR タイトルは英語で書く(本文・説明は日本語でよい)。
 - Linear 連携ありの場合、ブランチを切ったら Linear MCP で対応 Issue のステータスを
