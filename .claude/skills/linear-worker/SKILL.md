@@ -2,8 +2,8 @@
 name: linear-worker
 description: >-
   Linear をタスクキューとして次の 1 Issue を自律的に選定・実装・マージまで進める
-  ワーカーのポリシー。Routine から起動された新規リモートセッション、または
-  「Linear の次のタスクを進めて」と依頼されたセッションで使用する。
+  ワーカーのポリシー。Routine から起動された新規リモートセッション、ユーザーの PC での
+  定期実行(ローカル実行)、または「Linear の次のタスクを進めて」と依頼されたセッションで使用する。
   1 回の起動で処理する Issue は 1 件のみ。対象チーム・ラベル・チェックコマンド等は
   `.claude/orchestration.json`(旧 `.kiro/orchestration/config.json` も読む)から読む
   (リポジトリ固有の値をこのスキルに書かない)。
@@ -37,6 +37,7 @@ SDD ワークフロー(`/kiro:*` コマンド・dev-orchestrator)は本スキル
 |---|---|---|
 | `linear.team` | 選定対象のチーム名 | 必須 |
 | `linear.project` | 選定対象を絞るプロジェクト名(null なら絞らない) | null |
+| `linear.show_issue_id` | Linear の Issue ID を GitHub 側(ブランチ名・コミット・PR)に出すか。false なら出さず、Issue と PR は Linear 側の添付だけで紐付ける(§2 手順 4〜5)。Linear のワークスペースと GitHub リポジトリの持ち主が別(個人のチームで管理する作業を、別の組織のリポジトリで行う等)のときに false にする | true |
 | `linear.labels.needs_human` | 人間判断待ち。付いた Issue には着手しない | `needs-human` |
 | `linear.labels.needs_local` | ローカル環境・実機・人の目が必要。スキップして実機待ちキューへ | `needs-local` |
 | `linear.labels.needs_unity` | Unity Editor でのテスト実行が必要。`checks.unity_ci` があるリポジトリでは候補に含め、CI の Unity ジョブを検証証跡にする(§3 / §4 手順 1)。無いリポジトリでは `needs_local` と同じ扱い | `needs-unity` |
@@ -77,9 +78,90 @@ SDD ワークフロー(`/kiro:*` コマンド・dev-orchestrator)は本スキル
 `needs_unity` と同名になるが、`checks.unity_ci` が null なので両方とも実機待ちとして扱われ、
 挙動は変わらない)。
 
+## 実行環境の宣言
+
+本書は既定で「クラウドのセッション(Routine)が、リポジトリに入っているハーネスを使って動く」ことを前提に
+書かれている。これと違う環境で起動する側(定期実行のランチャー、または依頼する人)は、起動プロンプトに
+次の行を書いて宣言する。**宣言が無い項目は既定として扱い、ワーカーが推測で補わない**(「ローカルで
+動いていそうだ」「Unity が入っていそうだ」で挙動を変えない)。
+
+| 宣言 | 意味 | 無いとき |
+|---|---|---|
+| `実行環境: local` | ユーザーの PC で動いている。そのマシンで自動実行できる検証をしてよい(下記「ローカル実行」) | クラウドとして扱う |
+| `利用できるもの: unity` | `実行環境: local` に添える。Unity Editor を batchmode で起動してよい(カンマ区切り。定義済みの値は `unity` のみ。知らない値は無視する) | なし |
+| `ハーネス: <ディレクトリ>` と `config: <ファイル>` | ハーネスを入れていないリポジトリで動かす。2 行を組で書く(下記「外部ハーネス」) | リポジトリ内のハーネスと config を使う |
+
+### ローカル実行(`実行環境: local`)
+
+クラウドでは必ず飛ばす実機待ちの Issue を、そのマシンで自動検証できる範囲で進める。それ以外(選定の優先順・
+claim・ゲート・マージ・駐機・禁止事項)はクラウドと同じ。対話の相手がいない起動(ヘッドレス)でも、
+人間の判断は代行しない。
+
+- **`needs-unity`**: `利用できるもの` に `unity` があれば、`checks.unity_ci` の有無にかかわらず候補に含める。
+  検証は Unity を batchmode で起動して行う(下記)。`checks.unity_ci` があるリポジトリでは push 後の CI も
+  従来どおり確かめる。本文が「Windows でのみ再現」等で CI のプラットフォームでは検証できない Issue も、
+  このマシンの OS が合えば着手してよい。`unity` が無ければクラウドと同じ扱い(§1)。
+- **`needs-local`**: 候補に含める。claim の前に本文を読み、検証が**このマシンで人手なしに実行できるか**を
+  判定する。
+  - できる(特定の OS・GPU・ローカルのツールが要るだけ等): 着手する。`needs-local` は付けたままでよい。
+  - 人が画面を見る・操作する、このマシンに無い実機や周辺機器が要る: 着手せず、理由をコメントして
+    `needs-human` を付ける(`needs-local` は外さない)。人間が確認するか、自動で検証できる形に Issue を
+    直して `needs-human` を外すまで、どのワーカーも着手しない。
+  - Unity Editor が要るが `unity` の宣言が無い: 何も付けずに飛ばし、§5 の実機待ちキューに載せる。
+  着手しなかった候補は空振りに数えない(`worker.max_candidates` には数える)。`needs_local` と `needs_unity` が
+  同じラベル名のリポジトリでは、両方の規定を当てる(本文を読んで判定してから着手する)。
+- **Unity の起動**(`unity` があるとき):
+  - **版**: `ProjectSettings/ProjectVersion.txt` の `m_EditorVersion` と同じ版のエディタを使う。その版が
+    入っていなければ別の版で開かない(プロジェクトが書き換わる)。その Issue は手放し(claim 済みなら解放して
+    状態を戻す)、実機待ちキューに「Unity <版> が入っていない」と書く。
+  - **実行**: リポジトリにテストの実行手順(CI 定義・スクリプト・README)があればそれに合わせる。無ければ
+    `-batchmode -projectPath <作業ツリー> -runTests -testPlatform <EditMode|PlayMode> -testResults <XML>
+    -logFile <ログ>` で EditMode を(PlayMode のテストがあれば PlayMode も)回す。結果の XML とログは
+    作業ツリーの外に出す。同じ作業ツリーを別の Unity が開いていて起動できないときは、その Unity を止めずに
+    Issue を手放して報告する。
+  - **合否**: 終了コードと結果の XML の両方で確かめる。テストが 0 件のまま終わった実行(コンパイルエラー・
+    起動の失敗)を green としない。
+  - **後片付け**: Unity が書き換えたファイルのうち Issue の変更に含めないもの(勝手に更新された
+    `ProjectSettings/` `Packages/packages-lock.json`、無関係な `.meta` 等)は、本起動中に自分が起こした変更なので
+    元に戻してからコミットする。自分が足したアセットの `.meta` はコミットに含める。
+  - **証跡**: 実行したコマンド・Unity の版・件数(成功 / 失敗 / スキップ)を「Unity テストの検証証跡(ローカル)」
+    として PR コメントに記録する。`needs-unity` の Issue はこの記録が必須。
+
+### 外部ハーネス(`ハーネス:` と `config:`)
+
+ハーネスの配布物をコミットしないリポジトリ(持ち主が別で、配布物やワークフローを入れられないリポジトリ等)で
+ワーカーを動かすための形。起動する側が、ハーネスの checkout(配布元 agentic-dev-harness を clone した
+ディレクトリ)と、対象リポジトリ用の config(上記「設定」と同じ形の JSON)をリポジトリの外に用意し、
+その絶対パスを宣言する。
+
+- **読む場所**: 本書・`git-workflow.md`・スクリプト・雛形は `<ハーネス>` の下のもの
+  (`<ハーネス>/.claude/skills/linear-worker/…`、`<ハーネス>/.claude/rules/git-workflow.md`)を使い、config は
+  宣言された `<ファイル>` を読む。本書の `.claude/skills/linear-worker/scripts/…` は `<ハーネス>` の下のパスに
+  読み替え、対象リポジトリを作業ディレクトリにして `--config <ファイル>` を付けて実行する
+  (`classify_change.py` `check_docs_policy.py` `check_issue_refs.py` `review_status.py`)。
+- **リポジトリ内のハーネスが優先**: 対象リポジトリの作業ブランチに config(`.claude/orchestration.json`、
+  または旧パス)があれば、宣言を使わずリポジトリ内のハーネスと config で通常どおり動き、その旨を報告に書く
+  (GitHub 側のゲートがリポジトリ内の config で動いているため)。
+- **宣言が片方だけ・パスが存在しない・config に `linear.team` が無い**: 何も着手せず、その旨を報告して終了する。
+- **対象リポジトリに何も持ち込まない**: ハーネスの配布物・config・ワークフローを対象リポジトリにコピー・
+  コミットしない。`CLAUDE.md` に import 行を足さない。
+- **マージしない**: 対象リポジトリには GitHub 側のゲート(`codex-review` `policy-gate` `docs-policy`
+  `conflict-sweeper`)が無いので、config の値にかかわらず `auto_merge.enabled` と `auto_merge.merge_parked` を
+  false として扱う。PR を作ったら二次ゲート(§4)を自分で確かめ、`駐機理由: merge-approval` で駐機する。
+  マージは人間が行う。§1-A の巡回は駐機 PR の要修正(P1 以上の指摘・CI 失敗・コンフリクト)に対応するが、
+  巡回マージはしない。
+- **レビュー**: `review.provider` が `action` でも、対象リポジトリに `review.action.workflow` が無ければ
+  null(外部レビューなし)として扱う。一次ゲートの `/code-review` は省かない。
+- **対象リポジトリの規約が優先**: 対象リポジトリの `CLAUDE.md`・`CONTRIBUTING` 等にブランチ命名・コミット
+  メッセージ・PR の書き方の規約があれば、`git-workflow.md` の命名・書式よりそちらに従う(`linear.show_issue_id` が
+  false なら、規約が Issue ID を求めていても書かない)。選定・claim・ゲート・駐機・禁止事項は本書に従う。
+- **集約型ドキュメント**: config の `docs.aggregate_paths` に従う(Linear のメモからドキュメントを起こす運用が
+  無いリポジトリでは、起動する側が空配列にしておく)。
+
 ## 0. 起動時の前提確認
 
 1. config(`.claude/orchestration.json`。無ければ旧 `.kiro/orchestration/config.json`)を読む(上記)。
+   起動プロンプトの宣言(「実行環境の宣言」)も確かめる。外部ハーネスの宣言があれば、宣言された config を読む。
 2. `git fetch origin <default_branch>` し、作業ブランチの最新から作業すること。
 3. Linear MCP が使えることを確認する。使えない場合は何もせず、その旨を報告して終了する。
 4. **起動時に作業ツリーが clean であることを確認する**(`git status --short` が空)。
@@ -298,9 +380,11 @@ Issue の本文とリポジトリの構成から見積もる。迷ったら広�
 - チーム `linear.team`(`linear.project` が設定されていればそのプロジェクト)、
   状態が Todo または Backlog
 - **ブロックされていない**(blocked-by リレーションの相手が未完了の Issue は除外)
-- ラベル `needs-local` が**付いていない**(実機・ローカル環境必要 → スキップ対象)
+- ラベル `needs-local` が**付いていない**(実機・ローカル環境必要 → スキップ対象)。ローカル実行では
+  候補に含め、着手するかを「ローカル実行」の判定で決める
 - ラベル `needs-unity` が付いている場合は、config の `checks.unity_ci` が **null でない**
   (Unity テストを CI で回せるリポジトリ)。null なら `needs-local` と同じくスキップ対象。
+  ローカル実行で `unity` が使える場合は、null でも候補に含めて手元の Unity で検証する(「ローカル実行」)。
   `needs-unity` の Issue は、Unity を自分で起動せずに実装し、push 後の CI で検証する
   (§3)。本文に「Windows でのみ再現」「Play 中に人が操作して確認」等、CI の
   プラットフォーム(`checks.unity_ci.platform`)や自動実行で検証できない記述があれば、
@@ -367,7 +451,8 @@ null のリポジトリの `needs-unity`)でスキップした Issue があれ�
    §1 の事前確認をすり抜けた同時起動も、この投稿後再確認で必ず収束する(全員が同じ
    claim 一覧を同じ規則で評価するため、先着順に上限まで・領域が重ならないものだけが残る)。
 4. 勝者確定後、`git-workflow.md` の命名規約でブランチを作成し、**すぐに push** する
-   (`<type>/<issue-id>-<topic>`。Linear の PR 連動はブランチ名の Issue ID で効く)。
+   (`<type>/<issue-id>-<topic>`。Linear の PR 連動はブランチ名の Issue ID で効く。
+   `linear.show_issue_id` が false のリポジトリでは Issue ID を入れず `<type>/<topic>` にする)。
    **実行環境が作業ブランチを割り当てている場合は例外**(2026-10-01 決定): Routine 等の
    クラウドセッションが `claude/...` などの作業ブランチを割り当て、そのブランチへの
    push を前提・制約としている場合は、命名規約より**割り当てブランチを優先**してそのまま
@@ -381,6 +466,12 @@ null のリポジトリの `needs-unity`)でスキップした Issue があれ�
      確認する。紐付いていなければ Linear MCP で PR の URL を Issue の attachment として
      追加する。§1-A の駐機巡回と §1 の放棄 claim 回収は「Issue に紐付く PR」で判定する
      ため、紐付け漏れは禁止。
+   - **`linear.show_issue_id` が false のリポジトリ**: 上の 2 つ(タイトルの Issue ID・`Fixes`)を行わない。
+     Issue ID・Issue の URL を GitHub 側のどこにも書かない(ブランチ名・コミットメッセージ・コードとコメント・
+     PR のタイトル / 本文 / コメント・レビューへの返信)。紐付けは Linear MCP での PR の添付だけで行う
+     (必ず行う)。`Fixes` による Done 自動遷移は効かないので、マージを確かめた起動(§1-A の巡回、§4 末尾)が
+     Done にする。push と PR 作成の前に `check_issue_refs.py` で確かめる(§4 一次ゲート手順 1)。
+     すでに push したブランチ名やコミットに入れてしまった場合は、force-push で消さず(§6)人間へ報告する。
 
 ## 3. 実行
 
@@ -391,11 +482,11 @@ null のリポジトリの `needs-unity`)でスキップした Issue があれ�
   Issue では `docs.aggregate_paths` のファイルを変更しない。利用者から見える変化があれば、
   Issue に `## ドキュメント反映メモ` のコメント(どのファイルに何を書くかの案)を投稿して
   `docs-pending` ラベルを付け(ラベルがチームに無ければ作る)、PR 本文に要約と Issue への
-  リンクを書く。調査メモ・設計検討・作業ログもリポジトリにファイルとして足さず、Issue の
+  リンクを書く(`linear.show_issue_id` が false なら要約だけ)。調査メモ・設計検討・作業ログもリポジトリにファイルとして足さず、Issue の
   コメントか Linear プロジェクトの Document に書く。Issue 自体が集約型ドキュメントの
   編集だけを求めている場合(「README に X を追記」等)は、PR を作らずにその内容を
   ドキュメント反映メモとして記録し、`docs-pending` を付けて Done にする(1 件の実作業に数える)。
-- **`needs-unity` の Issue**(`checks.unity_ci` があるリポジトリ): 実行環境に Unity は無いので、
+- **`needs-unity` の Issue**(`checks.unity_ci` があるリポジトリ): クラウドの実行環境に Unity は無いので、
   コードを直して push し、PR の CI(`checks.unity_ci.workflow`)の Unity ジョブで検証する。
   赤になったら `gh run view <run> --log-failed` と artifact の結果 XML / Unity ログ
   (`test-results/*.xml` `*.log`)を読んで直し、再 push する(push → CI 待ち → 修正の
@@ -404,7 +495,8 @@ null のリポジトリの `needs-unity`)でスキップした Issue があれ�
   (CI で再現しないなら Windows 固有の可能性が高い → `needs-local` に付け替えて手放す)。
   ランナーは 1 台でジョブは直列に走るため、CI の完了は `review.wait_minutes` とは別に
   最大 90 分待ってよい(それでも queued のままなら、ランナーの停止として `needs-human` を
-  付けて報告する)。
+  付けて報告する)。ローカル実行で `unity` が使える場合は、push の前に手元の Unity で検証する
+  (「ローカル実行」。`checks.unity_ci` が無いリポジトリではこれが唯一の検証になる)。
 - 途中で `needs-local` 相当(ローカル環境・実機がないと検証できない)と判明した場合:
   Issue に `needs-local` ラベルを付け、状態を Todo に戻し、理由をコメントして手放す。
   まだ成果物(§1 の定義。初回の空ブランチ push は含まない)が無ければ §1 の
@@ -428,7 +520,8 @@ Linear ラベル `docs.release_label`(既定 `release-docs`)が付いた Issue �
 
 1. 前回までのリリース用 PR(GitHub ラベル `docs.release_label` が付いたマージ済み PR)の本文に
    「取り込んだ Issue」として列挙された Issue に `docs-pending` が残っていれば外す
-   (前回のマージ後に外し損ねた分。重複して取り込まないため)。
+   (前回のマージ後に外し損ねた分。重複して取り込まないため)。`linear.show_issue_id` が false の
+   リポジトリでは、PR 本文ではなく前回のリリース用ドキュメント整理の Issue のコメントを見る(手順 4)。
 2. チーム(`linear.project` 設定時はそのプロジェクト)の、状態が Done で `docs-pending` が
    付いた Issue を集め、それぞれの最新の `## ドキュメント反映メモ` を読む。
 3. メモを整理して `docs.aggregate_paths` のファイルを更新する。メモの羅列ではなく、
@@ -437,7 +530,8 @@ Linear ラベル `docs.release_label`(既定 `release-docs`)が付いた Issue �
 4. PR に GitHub ラベル `docs.release_label` を付ける(リポジトリに無ければ
    `gh label create <name> --force` で作る)。ラベルが付くまで CI の Docs Policy と
    §4 手順 1 の検査は失敗するので、PR 作成と同時に付ける。PR 本文に「取り込んだ Issue」として
-   Issue ID を列挙する。
+   Issue ID を列挙する(`linear.show_issue_id` が false のリポジトリでは PR 本文に書かず、
+   このリリース用ドキュメント整理の Issue に「取り込んだ Issue」のコメントとして列挙する)。
 5. マージを確認したら(§4 末尾、または §1-A 巡回マージの手順 4)、列挙した Issue から
    `docs-pending` を外す。
 
@@ -448,7 +542,8 @@ Linear ラベル `docs.release_label`(既定 `release-docs`)が付いた Issue �
 
 1. 自分の claim コメントに「claim 解放(自動マージ待ちで駐機)」と追記し、`PR: #N` と
    `駐機理由: auto-merge` を併記する。`needs-human` は付けない。
-2. Issue は In Progress のまま残す(マージで `Fixes` により Done へ遷移する)。
+2. Issue は In Progress のまま残す(マージで `Fixes` により Done へ遷移する。`linear.show_issue_id` が
+   false のリポジトリでは遷移しないので、マージを確かめた巡回が Done にする)。
 3. 後から届いた P0/P1・CI 失敗・自動解消できなかったコンフリクトは §1-A の巡回が拾う。
 
 ### ユーザー判断待ちの駐機(パーキング、2026-09-24 決定)
@@ -551,10 +646,14 @@ fast track の PR でも、外部レビューや人間が自発的に投稿し�
    Unity のテスト(`-runTests`)は実行環境に Unity が無いので推定対象から外し、
    `checks.unity_ci` があるリポジトリでは CI の Unity ジョブの結果と run の URL を
    「Unity テストの検証証跡」として記録する。`needs-unity` の Issue はこの記録が必須。
+   ローカル実行で `unity` が使える場合は Unity のテストも手元で実行し、「ローカル実行」の証跡を記録する。
    あわせて `python3 .claude/skills/linear-worker/scripts/check_docs_policy.py --base
    origin/<default_branch> --head-ref <ブランチ名> --labels-json '<PR のラベル名の JSON 配列>'`
    を実行し、green であること(集約型ドキュメントを変更していない、またはリリース用 PR)。
    失敗したら集約型ドキュメントの変更を取り消し、内容をドキュメント反映メモへ移す(§3)。
+   `linear.show_issue_id` が false のリポジトリでは `python3 .claude/skills/linear-worker/scripts/check_issue_refs.py
+   --issue <ISSUE-ID> --base origin/<default_branch> --head-ref <ブランチ名>` も green であること
+   (PR を作る・書き換えるときは `--title <タイトル> --body-file <本文のファイル>` も渡す)。
 2. `/code-review`(effort: high)を自分で実行し、CONFIRMED / PLAUSIBLE の全 finding を
    修正または理由付きで棄却として記録する。
 3. spec 由来の実装なら `/kiro:validate-impl` を実行し、指摘ゼロまたは対応済みであること。
@@ -571,7 +670,8 @@ fast track の PR でも、外部レビューや人間が自発的に投稿し�
    場合は予約せず、下記「二次ゲート」を自分で確かめて `駐機理由: merge-approval` で駐機し、
    報告に「auto-merge が使えない(`scripts/sync/configure_repo.py` の未適用)」と書く。
 3. 以後のマージは GitHub が行う: 必須チェック(CI・`codex-review`・`policy-gate`・`docs-policy`)が
-   green、未解決のレビュースレッドがゼロになった時点でマージされ、`Fixes <ISSUE-ID>` で Issue が Done になる。
+   green、未解決のレビュースレッドがゼロになった時点でマージされ、`Fixes <ISSUE-ID>` で Issue が Done になる
+   (`linear.show_issue_id` が false のリポジトリでは §1-A の巡回が Done にする)。
 4. 指摘への対応をこのセッションで済ませたい場合だけ、`review_status.py --pr <N>` を 5〜10 分間隔で見る
    (Monitor / ScheduleWakeup 等。bash の `while sleep` ループは使わない)。上限は `review.wait_minutes`
    (現在ヘッドの push から)。`findings` なら下記の重大度ベースの指摘処理で直して push し(予約は
@@ -757,3 +857,10 @@ Notion のページは人間が管理・把握する要約であり、膨らま�
   緩和を含む)
 - リリースブランチ(`github.release_branch`)への PR 作成・Release PR のマージ・その auto-merge の予約
 - config(`.claude/orchestration.json`。旧 `.kiro/orchestration/config.json`)の値をワーカー自身が書き換えること
+  (外部ハーネスで渡された、リポジトリの外の config も同じ)
+- `linear.show_issue_id` が false のリポジトリで、Issue ID・Issue の URL を GitHub 側(ブランチ名・コミット・
+  コード・PR のタイトル / 本文 / コメント)に書くこと
+- 外部ハーネスで動かしているリポジトリへハーネスの配布物・config を持ち込むこと、およびその PR を
+  ワーカーがマージすること・自動マージを予約すること
+- 宣言されていない実行環境を前提にすること(`実行環境: local` や `unity` の宣言が無いのに、実機待ちの
+  Issue に着手する・Unity を起動する)

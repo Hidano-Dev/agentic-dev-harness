@@ -3,6 +3,29 @@
 取り込み側は上書きマージで追従するため、**削除・改名**を伴う変更はここに明記し、
 取り込み側で手動追従が必要なものを分かるようにする。
 
+## 2026-12-21 — ローカル実行・外部ハーネス・Issue ID を出さない設定
+
+linear-worker を、クラウドの Routine 以外(ユーザーの PC での定期実行)と、ハーネスを入れていないリポジトリでも
+動かせるようにする。既定の挙動(宣言なし・`linear.show_issue_id` なし)は変わらない。
+
+- **実行環境の宣言**(SKILL.md に新しい節): 起動プロンプトの `実行環境: local` / `利用できるもの: unity` /
+  `ハーネス: <ディレクトリ>` + `config: <ファイル>` でワーカーの前提を変える。宣言が無ければ従来どおりクラウドとして動く。
+  ワーカーは環境を推測しない
+- **ローカル実行**: `needs-unity` を、`unity` の宣言があれば `checks.unity_ci` が null のリポジトリでも候補に含め、
+  手元の Unity(batchmode)で検証する。`needs-local` は本文を読み、そのマシンで人手なしに検証できるものだけ着手する。
+  人の目や無い機材が要るものには理由をコメントして `needs-human` を付ける
+- **外部ハーネス**: ハーネスの checkout と config をリポジトリの外に置いて起動できる。対象リポジトリには何も
+  持ち込まない。GitHub 側のゲートが無いので、config の値にかかわらず自動マージ・巡回マージをせず、
+  `merge-approval` で駐機して人間がマージする。リポジトリ内に config があればそちらが優先
+- **`linear.show_issue_id`**(config の新しいキー。既定 true): false のリポジトリでは Issue ID・Issue の URL を
+  ブランチ名・コミット・PR に書かず、`Fixes` も書かない。紐付けは Linear MCP での PR の添付だけで行い、
+  マージ後の Done は巡回が行う。雛形に `"show_issue_id": true` を足した
+- **検査**: 配布物に `.claude/skills/linear-worker/scripts/check_issue_refs.py`(新規)。`linear.show_issue_id` が false の
+  とき、ブランチ名・コミットメッセージ・変更したファイル名と追加行・PR のタイトルと本文に、作業中の Issue ID と
+  Linear の URL が無いことを確かめる(一次ゲート手順 1)。false でなければ何もしない
+- 起動する側の決まり(専用の clone、宣言の書き方、外部 config の例)は `docs/local-runner.md`(新規。配布されない)
+- **取り込み側で必要な作業: なし**(config の移行もない。キーが無ければ従来どおり Issue ID を出す)
+
 ## 2026-11-26 — config の置き場所を `.claude/orchestration.json` へ移す
 
 Kiro(SDD)を使わないリポジトリから `.kiro/` を丸ごと消せるよう、取り込み側の config を

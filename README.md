@@ -17,7 +17,7 @@ Codex skills / `.kiro/settings` / `AGENTS.md`)も配布していたが、2026-10
 | **agentic-dev-harness**(本リポジトリ) | 配布物(`.claude/skills/linear-worker/` `.claude/rules/git-workflow.md`)の正本。実行リポジトリの台帳(`registry/`)と導入手順(`docs/`) | — |
 | [unity-sdd-kit](https://github.com/Hidano-Dev/unity-sdd-kit) | SDD ワークフロー一式(kiro commands / dev-orchestrator / Codex skills / `.kiro/settings` / `AGENTS.md`)の正本。Unity 向けの拡張を含む | 独立。取り込み側では両方の同期ワークフローが共存する(所有パスが重ならない) |
 | [unity-project-template](https://github.com/Hidano-Dev/unity-project-template) | 新規 Unity プロジェクトのリポジトリ生成テンプレート(設定済み Unity プロジェクト同梱・Unity バージョン管理・Unity CLI) | 独立(SDD / ワーカーを持たない)。生成後に必要なものを導入する |
-| 実行リポジトリ(unity-renderer など) | 実際に開発が進む場所。配布物を取り込み、`.claude/orchestration.json` でリポジトリ固有の値を持つ | `registry/repos.yaml` に登録。Routine(定期実行)がここで linear-worker を起動する |
+| 実行リポジトリ(unity-renderer など) | 実際に開発が進む場所。配布物を取り込み、`.claude/orchestration.json` でリポジトリ固有の値を持つ | `registry/repos.yaml` に登録。Routine(定期実行)がここで linear-worker を起動する。ユーザーの PC から起動する形、配布物を取り込まずに起動する形もある(`docs/local-runner.md`) |
 
 原則: **配布物の修正は本リポジトリで行い、実行リポジトリでは直接編集しない**。
 実行リポジトリ側で緊急に直した場合は、同じ変更を本リポジトリへ戻す(戻し忘れると次回の同期で消える)。
@@ -33,6 +33,7 @@ Codex skills / `.kiro/settings` / `AGENTS.md`)も配布していたが、2026-10
     └─ linear-worker/    … Linear 駆動の自律ワーカー(選定・claim・レビューゲート・自動マージ・駐機)
         ├─ scripts/      … config.json の移行スクリプト(migrate_config.py)、
         │                   集約型ドキュメントの検査(check_docs_policy.py)、
+        │                   Issue ID を出さないリポジトリの検査(check_issue_refs.py)、
         │                   レビュー不要の軽微な変更の判定(classify_change.py)
         └─ templates/    … harness 設定の雛形(orchestration-config.json)と Routine プロンプト雛形
 CLAUDE.md               … 本リポジトリ用。取り込み側は自分の CLAUDE.md から @.claude/rules/git-workflow.md を import する
@@ -80,6 +81,8 @@ linear-worker(キュー・ゲート・自動マージ)がそれを読む(SDD 導
 
 このファイルが無いリポジトリでは、linear-worker は起動せず、git-workflow は
 「Linear 連携なし・自動マージなし(従来どおりユーザー承認)」として振る舞う。
+例外は、起動する側がハーネスの checkout と config をリポジトリの外に用意して渡す形(外部ハーネス。
+`docs/local-runner.md`)。この形では対象リポジトリに何も置かず、ワーカーは PR の作成までで止まる。
 
 ## 新しいリポジトリでハーネスを動かす
 
