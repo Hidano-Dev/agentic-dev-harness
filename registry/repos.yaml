@@ -14,7 +14,8 @@
 #   harness       … linear-worker を動かしているか。null なら linear-worker なし
 #     config      … config(.claude/orchestration.json。旧 .kiro/orchestration/config.json も可)の有無(true / false / pending)
 #     linear      … チーム / プロジェクト
-#     routine     … claude.ai/code/routines 上の Routine(名前・cron は UTC・ID)
+#     routine     … claude.ai/code/routines 上の Routine(名前・cron は UTC・ID)。
+#                     Routine を使わず、ユーザーの PC から起動するリポジトリは null(docs/local-runner.md)
 #     status      … pilot(試験運用) | active | paused
 #   notes         … 台帳を読む人向けの補足
 # -----------------------------------------------------------------------------
@@ -77,13 +78,11 @@ repos:
         labels:
           needs_human: "needs-human"
           needs_local: "needs-local"
-      routine:
-        name: "自律駆動ハーネス (FacialControl)"
-        cron: "52 * * * *"   # UTC
-        id: null   # Routine 作成後に Registry Update ワークフローで記入
-        connectors: [Linear]
+      routine: null   # ユーザーの PC の定期実行で起動する(docs/local-runner.md)
       status: pilot
     notes: >-
+      2026-12-21 に、クラウドの Routine からユーザーの PC の定期実行へ移した。Routine
+      (trig_013LoDEete6RBicP7XKsNKwr。最後の起動は 2026-11-03)は無効にしたまま残してある。
       2026-09-27 に Onboard Repository ワークフローで導入(PR: https://github.com/Hidano-Dev/FacialControl/pull/19)。
       2026-10-03 にオンプレ Unity CI ランナー unity-ci-ubuntu-facialcontrol(ラベル linux-unity、Unity 6000.3.19f1)を
       登録し、ci.yml / ci-large.yml を Linux 向けに移植(HID-72)。config に checks.unity_ci を入れると
