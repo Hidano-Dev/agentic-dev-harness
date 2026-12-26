@@ -272,6 +272,66 @@ class AppProviderTest(unittest.TestCase):
         s = self.status()
         self.assertEqual((s["state"], s["review_url"]), ("clean", "sum"))
 
+    def summary(self, code="completed", security=None, sha=HEAD, at="2026-11-01T11:36:00Z", state=None):
+        """進行状況(codex-review-state)を埋め込んだ summary コメント。Codex App は 1 件を書き換えていく。"""
+        if state is None:
+            state = json.dumps({
+                "code_review": {"commit_sha": sha, "has_unresolved_findings": None, "status": code},
+                "security_review": {"commit_sha": sha if security else None, "status": security}})
+        body = ("<!-- codex-pull-request-review-summary -->\n"
+                f"<!-- codex-review-state:v1 {state} -->\n<details><summary>Codex Review Summary</summary></details>")
+        self.gh.comments = [c for c in self.gh.comments if c["id"] != 6]
+        self.gh.comments.append({"id": 6, "user": BOT, "created_at": at, "body": body, "html_url": "sum"})
+
+    def test_summary_comment_while_running_is_not_clean(self):
+        self.request()
+        self.summary(code="running")  # 依頼の直後に作られる
+        s = self.status()
+        self.assertEqual((s["state"], s["unfinished_reviews"], s["review_url"]), ("running", ["code_review"], "sum"))
+        self.summary(code="completed", security="running")
+        s = self.status()
+        self.assertEqual((s["state"], s["unfinished_reviews"]), ("running", ["security_review"]))
+        # review や +1 があっても、記録が完了を示すまでは待つ
+        self.gh.reviews = [{"id": 2, "user": BOT, "commit_id": HEAD, "html_url": "new"}]
+        self.gh.pr_reactions = [{"user": BOT, "content": "+1", "created_at": "2026-11-01T11:40:00Z"}]
+        self.assertEqual(self.status()["state"], "running")
+        self.gh.reviews, self.gh.pr_reactions = [], []
+        self.summary(code="completed", security="completed")
+        s = self.status()
+        self.assertEqual((s["state"], s["review_url"]), ("clean", "sum"))
+        self.assertNotIn("unfinished_reviews", s)
+
+    def test_summary_comment_without_security_review(self):
+        self.request()
+        self.summary(code="completed")  # security_review は始まっていない(status が null)
+        self.assertEqual(self.status()["state"], "clean")
+        self.gh.threads = [thread("chatgpt-codex-connector", "**![P1 Badge](x) bug**")]
+        self.assertEqual(self.status()["state"], "findings")
+
+    def test_summary_comment_running_times_out(self):
+        self.gh.pushed_at = "2026-11-01T10:00:00Z"
+        self.request(at="2026-11-01T10:30:00Z")
+        self.summary(code="running", at="2026-11-01T10:31:00Z")
+        s = self.status()
+        self.assertEqual(s["state"], "timeout")
+        self.assertIn("code_review", s["reason"])
+
+    def test_summary_comment_matched_by_head_not_by_time(self):
+        self.request()
+        self.summary(code="completed", sha=OLD)  # push 以降に書かれていても、別のヘッドの記録は使わない
+        self.assertEqual(self.status()["state"], "pending")
+        self.summary(code="completed", at="2026-11-01T09:00:00Z")  # 前のヘッドのときに作られ、書き換えられたコメント
+        self.assertEqual(self.status()["state"], "clean")
+
+    def test_summary_comment_with_unreadable_state_is_ignored(self):
+        self.request()
+        for broken in ('{"code_review": ', '{"code_review": 1}', "[]"):
+            self.summary(state=broken)
+            self.assertEqual(self.status()["state"], "pending", broken)
+        # 完了の合図(+1)があれば、読めない記録に関係なく判定できる
+        self.gh.pr_reactions = [{"user": BOT, "content": "+1", "created_at": "2026-11-01T11:40:00Z"}]
+        self.assertEqual(self.status()["state"], "clean")
+
     def test_thumbs_up_on_request_or_pr_body(self):
         self.request()
         self.gh.comment_reactions[5] = [{"user": BOT, "content": "eyes", "created_at": "2026-11-01T11:36:00Z"}]
