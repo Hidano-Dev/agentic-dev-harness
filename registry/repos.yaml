@@ -81,6 +81,10 @@ repos:
       routine: null   # ユーザーの PC の定期実行で起動する(docs/local-runner.md)
       status: pilot
     notes: >-
+      2026-12-26 に Harness Rollout で新方式(develop が作業ブランチ、main がリリースブランチ)へ移した
+      (導入 PR: https://github.com/Hidano-Dev/FacialControl/pull/128)。外部レビューは Codex の GitHub App
+      (review.provider: app)。Unity CI は develop の必須チェックに入れていない。公開リポジトリなので、
+      codex-review.yml と policy-gate.yml に pull_request_target を許可する Actions ポリシーを作成してある。
       2026-12-21 に、クラウドの Routine からユーザーの PC の定期実行へ移した。Routine
       (trig_013LoDEete6RBicP7XKsNKwr。最後の起動は 2026-11-03)は無効にしたまま残してある。
       2026-09-27 に Onboard Repository ワークフローで導入(PR: https://github.com/Hidano-Dev/FacialControl/pull/19)。
