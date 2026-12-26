@@ -71,7 +71,7 @@ repos:
     role: execution
     sync: workflow   # .github/workflows/harness-sync.yml
     harness:
-      config: pending   # 導入 PR マージ後に Registry Update で true にする
+      config: true
       linear:
         team: "Hidano"
         project: "FacialControl"
