@@ -23,7 +23,9 @@ provider:
   action  codex-review.yml(GitHub Actions)。チェック `codex-review` の status / conclusion と
           post_review.py のマーカーから判定する
   app     従来の Codex GitHub App(後方互換)。依頼コメント以降のボットの review(commit_id == head)・
-          summary コメント・+1(clean)/ eyes(running)リアクションから判定する
+          summary コメント・+1(clean)/ eyes(running)リアクションから判定する。
+          summary コメントは依頼の直後に作られ、レビューが進むたびに書き換えられる。埋め込まれた進行状況
+          (codex-review-state)が現在のヘッドの完了を示すまでは running として扱う
 既定は config の review.provider(キーが無ければ action)。null(外部レビューなし)なら
 API を呼ばずに state=skipped を返す。
 
@@ -42,6 +44,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codex_review_common as common  # noqa: E402
 
 APP_SEVERITY_RE = re.compile(r"!\[(P[0-3]) Badge\]|\[(P[0-3])\]|\b(P[0-3])\b")
+# Codex App が summary コメントに埋め込む進行状況。例:
+#   <!-- codex-review-state:v1 {"code_review":{"commit_sha":"...","status":"running"},"security_review":{...}} -->
+APP_STATE_RE = re.compile(r"<!--\s*codex-review-state:v\d+\s+(\{.*?\})\s*-->", re.S)
 
 
 # --------------------------------------------------------------------------- GitHub(テストで差し替える)
@@ -202,6 +207,40 @@ def app_severity(body: str) -> str | None:
     return next((g for g in m.groups() if g), None) if m else None
 
 
+def app_progress(body: str, head: str) -> tuple[str, list[str]]:
+    """summary コメントに埋め込まれた進行状況(codex-review-state)を読む。
+
+    Codex App は依頼の直後に summary コメントを作り、レビューが進むたびに書き換える。
+    コメントがあるだけでは、レビューが完了したことにならない。
+
+      ("none", [])          記録が無い(進行状況を埋め込まない版のコメント)
+      ("unknown", [])       記録はあるが読めない
+      ("stale", [])         コードレビューの記録が別のヘッドのもの
+      ("running", [名前])   現在のヘッドのレビューが終わっていない(code_review / security_review など)
+      ("completed", [])     現在のヘッドのレビューがすべて完了
+    """
+    m = APP_STATE_RE.search(body or "")
+    if not m:
+        return ("unknown" if "codex-review-state" in (body or "") else "none"), []
+    try:
+        data = json.loads(m.group(1))
+    except json.JSONDecodeError:
+        return "unknown", []
+    code = data.get("code_review") if isinstance(data, dict) else None
+    if not isinstance(code, dict):
+        return "unknown", []
+    if code.get("commit_sha") and code["commit_sha"] != head:
+        return "stale", []
+    unfinished = [] if code.get("status") == "completed" else ["code_review"]
+    for name, section in data.items():
+        if name == "code_review" or not isinstance(section, dict):
+            continue
+        # 始まっていないレビュー(status が null)と、別のヘッドのレビューは待たない
+        if section.get("status") not in (None, "completed") and section.get("commit_sha") in (None, head):
+            unfinished.append(name)
+    return ("running", unfinished) if unfinished else ("completed", [])
+
+
 def status_app(repo: str, pr: int, settings: dict) -> dict:
     bot = settings["bot"]
     info = fetch_pr(repo, pr)
@@ -244,17 +283,35 @@ def status_app(repo: str, pr: int, settings: dict) -> dict:
             return dict(out, state="findings", review_url=url, reason=f"{how}。未解決の P0 / P1 スレッドが {p1} 件")
         return dict(out, state="clean", review_url=url, reason=f"{how}。未解決の P0 / P1 なし")
 
+    # ボットの summary コメント。進行状況の記録があればヘッドの一致で、無ければ push 以降かどうかで選ぶ
+    marker = bot.get("summary_marker") or ""
+    summary = None
+    progress, unfinished = "none", []
+    for c in reversed(comments):
+        body = c.get("body") or ""
+        if not common.same_login(common.login_of(c.get("user")), login) or (marker and marker not in body):
+            continue
+        progress, unfinished = app_progress(body, head)
+        if progress in ("running", "completed") or (progress == "none" and after_push(c.get("created_at"))):
+            summary = c
+            break
+    if summary and progress == "running":
+        # コメントは依頼の直後に作られる。記録が完了を示すまでは、review やリアクションがあっても待つ
+        names = "・".join(unfinished)
+        out.update(review_url=summary.get("html_url"), unfinished_reviews=unfinished)
+        state, el = waiting_state("running", since, settings["wait_minutes"])
+        reason = {"running": f"ボットの summary コメントが実行中を示している({names})",
+                  "timeout": f"push / 依頼の遅い方から {settings['wait_minutes']} 分を超えても完了しない({names})"}[state]
+        return dict(out, state=state, reason=reason, elapsed_minutes=el)
+
     # (1) ボットの review(現在のヘッドに対するもの)
     reviews = [r for r in fetch_reviews(repo, pr)
                if common.same_login(common.login_of(r.get("user")), login) and r.get("commit_id") == head]
     if reviews:
         return done(reviews[-1].get("html_url"), "ボットのレビューが現在のヘッドに対して完了")
-    # (2) ボットの summary コメント(push 以降)
-    marker = bot.get("summary_marker") or ""
-    for c in reversed(comments):
-        if common.same_login(common.login_of(c.get("user")), login) and after_push(c.get("created_at")) \
-                and (not marker or marker in (c.get("body") or "")):
-            return done(c.get("html_url"), "ボットの summary コメントあり")
+    # (2) ボットの summary コメント(現在のヘッドの完了を示すもの。記録が無い版は push 以降のもの)
+    if summary:
+        return done(summary.get("html_url"), "ボットの summary コメントあり")
     # (3)(4) 依頼コメント・PR 本文へのボットのリアクション
     reactions: list[tuple[dict, str | None]] = []
     for c in requests:
