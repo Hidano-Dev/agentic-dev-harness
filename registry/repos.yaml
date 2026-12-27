@@ -173,7 +173,7 @@ repos:
     role: execution
     sync: workflow   # .github/workflows/harness-sync.yml
     harness:
-      config: pending   # 導入 PR マージ後に Registry Update で true にする
+      config: true
       linear:
         team: "Hidano"
         project: "realtime-mocap-refiner"
@@ -183,7 +183,7 @@ repos:
       routine:
         name: "自律駆動ハーネス (realtime-mocap-refiner)"
         cron: "52 * * * *"   # UTC
-        id: null   # Routine 作成後に Registry Update ワークフローで記入
+        id: "trig_01DgvPhjEwTJPdFzEU85BqM7"
         connectors: [Linear]
       status: pilot
     notes: >-
