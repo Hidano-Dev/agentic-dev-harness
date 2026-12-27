@@ -194,7 +194,7 @@ repos:
     role: execution
     sync: workflow   # .github/workflows/harness-sync.yml
     harness:
-      config: pending   # 導入 PR マージ後に Registry Update で true にする
+      config: true
       linear:
         team: "Hidano"
         project: "OpenTrackIO4Unity"
@@ -204,7 +204,7 @@ repos:
       routine:
         name: "自律駆動ハーネス (OpenTrackIO4Unity)"
         cron: "52 * * * *"   # UTC
-        id: null   # Routine 作成後に Registry Update ワークフローで記入
+        id: "trig_01R5tE2wG5Rkk4DzBRJgCTCY"
         connectors: [Linear]
       status: pilot
     notes: >-
