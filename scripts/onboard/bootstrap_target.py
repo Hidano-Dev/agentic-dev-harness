@@ -82,13 +82,21 @@ def assert_regular_dest(target: Path, rel: Path) -> None:
             )
 
 
+# 配布元の clone の中で Python が作るキャッシュ。配布物ではないのでコピーしない。
+# このスクリプト自身が配布物の harness_config を import するので、実行のたびに
+# .claude/skills/linear-worker/scripts/__pycache__ ができる。コピーすると、対象の .gitignore が
+# __pycache__ を除外していれば「配布ファイルが除外されている」検査で導入が止まり、
+# 除外していなければ .pyc が導入コミットに入る
+BYTECODE_PATTERNS = ("__pycache__", "*.pyc")
+
+
 def copy_path(src: Path, dst: Path) -> None:
     """src を dst へコピーする。ディレクトリは配布元に無いファイルを残さないよう丸ごと置き換える。"""
     if src.is_dir():
         if dst.exists():
             shutil.rmtree(dst)
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(src, dst, symlinks=False)
+        shutil.copytree(src, dst, symlinks=False, ignore=shutil.ignore_patterns(*BYTECODE_PATTERNS))
     else:
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)

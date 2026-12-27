@@ -407,6 +407,30 @@ class BootstrapTargetConfigPathTest(unittest.TestCase):
             self.assertFalse((target / NEW).exists())
             self.assertEqual(r["effective"]["team"], "T")
 
+    def test_copy_leaves_out_python_bytecode(self):
+        """配布元の clone にできた __pycache__ は、対象へ持ち込まない。"""
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "src" / "scripts"
+            write(src.parent, "scripts/harness_config.py", "X = 1\n")
+            write(src.parent, "scripts/__pycache__/harness_config.cpython-314.pyc", "cache")
+            write(src.parent, "scripts/sub/tool.py", "Y = 2\n")
+            write(src.parent, "scripts/sub/__pycache__/tool.cpython-314.pyc", "cache")
+            write(src.parent, "scripts/stray.pyc", "cache")
+            dst = Path(d) / "dst" / "scripts"
+            self.bt.copy_path(src, dst)
+            copied = sorted(p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_file())
+            self.assertEqual(copied, ["harness_config.py", "sub/tool.py"])
+
+    def test_bootstrap_brings_no_bytecode_into_target(self):
+        """このテスト自身が配布物の harness_config を import 済みで、配布元に __pycache__ があり得る。"""
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / "t"
+            target.mkdir()
+            self.run_bootstrap(target)
+            leaked = [p.relative_to(target).as_posix() for p in target.rglob("*")
+                      if p.name == "__pycache__" or p.suffix == ".pyc"]
+            self.assertEqual(leaked, [])
+
 
 if __name__ == "__main__":
     unittest.main()
