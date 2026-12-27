@@ -78,15 +78,22 @@ repos:
         labels:
           needs_human: "needs-human"
           needs_local: "needs-local"
-      routine: null   # ユーザーの PC の定期実行で起動する(docs/local-runner.md)
+      routine:
+        name: "FacialControl"
+        cron: "4 * * * *"   # 毎時 4 分(UTC)
+        id: trig_013LoDEete6RBicP7XKsNKwr
+        connectors: [Linear, Notion, Claude-Docs, visualize]
       status: pilot
     notes: >-
+      2026-12-27 に、ユーザーの PC の定期実行からクラウドの Routine へ戻した(PC が動いていない間も
+      進めるため。Unity のテストはオンプレの Unity CI が回すので、PC は要らない)。Routine を有効にし、
+      プロンプトを現行の雛形(templates/routine-prompt.md)に差し替えた。
       2026-12-26 に Harness Rollout で新方式(develop が作業ブランチ、main がリリースブランチ)へ移した
       (導入 PR: https://github.com/Hidano-Dev/FacialControl/pull/128)。外部レビューは Codex の GitHub App
       (review.provider: app)。Unity CI は develop の必須チェックに入れていない。公開リポジトリなので、
       codex-review.yml と policy-gate.yml に pull_request_target を許可する Actions ポリシーを作成してある。
       2026-12-21 に、クラウドの Routine からユーザーの PC の定期実行へ移した。Routine
-      (trig_013LoDEete6RBicP7XKsNKwr。最後の起動は 2026-11-03)は無効にしたまま残してある。
+      (trig_013LoDEete6RBicP7XKsNKwr。最後の起動は 2026-11-03)は無効にしたまま残していた。
       2026-09-27 に Onboard Repository ワークフローで導入(PR: https://github.com/Hidano-Dev/FacialControl/pull/19)。
       2026-10-03 にオンプレ Unity CI ランナー unity-ci-ubuntu-facialcontrol(ラベル linux-unity、Unity 6000.3.19f1)を
       登録し、ci.yml / ci-large.yml を Linux 向けに移植(HID-72)。config に checks.unity_ci を入れると
