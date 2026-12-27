@@ -188,3 +188,24 @@ repos:
       status: pilot
     notes: >-
       2026-12-27 に Onboard Repository ワークフローで導入(PR: https://github.com/Hidano-Dev/realtime-mocap-refiner/pull/2)。
+
+  - name: OpenTrackIO4Unity
+    github: Hidano-Dev/OpenTrackIO4Unity
+    role: execution
+    sync: workflow   # .github/workflows/harness-sync.yml
+    harness:
+      config: pending   # 導入 PR マージ後に Registry Update で true にする
+      linear:
+        team: "Hidano"
+        project: "OpenTrackIO4Unity"
+        labels:
+          needs_human: "needs-human"
+          needs_local: "needs-local"
+      routine:
+        name: "自律駆動ハーネス (OpenTrackIO4Unity)"
+        cron: "52 * * * *"   # UTC
+        id: null   # Routine 作成後に Registry Update ワークフローで記入
+        connectors: [Linear]
+      status: pilot
+    notes: >-
+      2026-12-27 に Onboard Repository ワークフローで導入(PR: https://github.com/Hidano-Dev/OpenTrackIO4Unity/pull/68)。
