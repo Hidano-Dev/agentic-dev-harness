@@ -151,8 +151,11 @@ develop の作成・既定ブランチの変更・branch protection も行い、
 
 ## Linear 側の運用メモ
 
-- ラベルの意味: `needs-human` — 人間の判断が必要。自律ワーカーは着手しない /
-  `needs-local`(config で別名にしてもよい)— ローカル環境・実機・人の目が必要。自律ワーカーはスキップしてユーザーへ通知する /
+- ラベルの意味: `needs-human` — いま人間が動けば進む(判断・承認・人間にしかできない作業)。自律ワーカーは着手しない。
+  ほかの Issue の完了待ちには付けず blocked-by を張る。機械で確かめられるものにも付けない
+  (`.claude/rules/git-workflow.md` §1-1、SKILL.md §3「`needs-human` を付ける条件」) /
+  `needs-local`(config で別名にしてもよい)— クラウドでは検証できない(ローカル環境・実機が要る)。クラウドのワーカーは
+  スキップしてユーザーへ通知し、ローカル実行のワーカーは機械で確かめられる範囲を進める /
   `needs-unity` — Unity Editor でのテスト実行が必要。`checks.unity_ci` を設定したリポジトリではワーカーが実装して CI で検証し、
   未設定のリポジトリでは `needs-local` と同じ扱い(`docs/onprem-unity-runner.md`)。
   `LINEAR_API_KEY` を置いていない場合はこれらのラベルとリポジトリ名のプロジェクトを手で作る(`needs-unity` は Onboard Repository では作らない)
