@@ -160,7 +160,8 @@ develop の作成・既定ブランチの変更・branch protection も行い、
   未設定のリポジトリでは `needs-local` と同じ扱い(`docs/onprem-unity-runner.md`) /
   `on-hold` — 人間が「今は進めない」と決めた保留。ワーカーは着手せず、問いも出さず、人間にも通知されない。
   待つ相手を Issue にできない保留(「このリファクタリングが終わるまで」「今期はやらない」)に人間が付け、
-  進めてよくなったら人間が外す(SKILL.md §3「保留(`on-hold`)」)。
+  進めてよくなったら人間が外す(SKILL.md §3「保留(`on-hold`)」)。親の Issue に付ければサブ Issue にも及ぶ。
+  自動マージを予約済みの PR は、次の巡回が予約を解除するまで止まらない(すぐ止めたいときは PR の自動マージを手で解除する)。
   `LINEAR_API_KEY` を置いていない場合はこれらのラベルとリポジトリ名のプロジェクトを手で作る(`needs-unity` は Onboard Repository では作らない)
 - ドキュメントの置き場所(`.claude/rules/git-workflow.md` §7): 開発途中の記録(調査メモ・設計検討・
   後で直す指摘)は Linear の Issue / プロジェクト Document に置き、`README.md` などの集約型ドキュメント
