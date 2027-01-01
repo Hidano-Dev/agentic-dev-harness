@@ -71,13 +71,13 @@
 |---|---|
 | `linear.project` | リポジトリ名(`owner/name` の `name`)と同名。無ければワークフローが作る |
 | `linear.show_issue_id` | true。Linear のワークスペースと GitHub リポジトリの持ち主が別で、Issue ID をブランチ名や PR に出したくないリポジトリでは false にする(Linear の GitHub 連携による自動の紐付け・Done 遷移は使えなくなり、ワーカーが Linear 側で行う) |
-| `linear.labels` | `needs-human` / `needs-local` / `needs-unity`。ラベルを付ける判断はワーカーが行う(着手後に実機が必要と分かった Issue に自分で付けて手放す) |
+| `linear.labels` | `needs-human` / `needs-local` / `needs-unity` / `on-hold`。`on-hold` 以外は、付ける判断をワーカーも行う(着手後に実機が必要と分かった Issue に自分で付けて手放す)。`on-hold`(保留)は人間が付け外しを決める |
 | `checks.fast` | 空。空ならワーカーが CI 定義・`package.json` 等から lint / typecheck / test 相当を推定して実行する。固定したいコマンドがあれば入れる |
 | `checks.unity_ci` | null。Unity テストをセルフホストランナーの CI で回すリポジトリでは `{"workflow": "ci.yml", "platform": "linux"}` のように入れる(`docs/onprem-unity-runner.md`)。入れると `needs-unity` の Issue がワーカーの対象になる |
 
 ワークフローが行うこと:
 
-1. **Linear**(`LINEAR_API_KEY` がある場合): チーム名の存在を確認し(無ければ候補一覧を出して失敗する。config に誤った名前が入るのを防ぐ)、リポジトリ名と同名のプロジェクトを確認して無ければ作り(同名が別チームにだけある場合は重複を作らず失敗する)、`needs-human` / `needs-local` のラベルを説明文付きで作る(既にあれば何もしない)
+1. **Linear**(`LINEAR_API_KEY` がある場合): チーム名の存在を確認し(無ければ候補一覧を出して失敗する。config に誤った名前が入るのを防ぐ)、リポジトリ名と同名のプロジェクトを確認して無ければ作り(同名が別チームにだけある場合は重複を作らず失敗する)、`needs-human` / `needs-local` / `on-hold` のラベルを説明文付きで作る(既にあれば何もしない)
 2. **対象リポジトリ**: 配布物(`.claude/skills/linear-worker` `.claude/rules/git-workflow.md`)をコピー、
    `.github/workflows/harness-sync.yml` と `.github/workflows/docs-policy.yml`(集約型ドキュメントを
    リリース用 PR 以外で変更していたら失敗させる)を配置(旧版があれば配布版に差し替える)、ルート `CLAUDE.md` に
@@ -157,7 +157,11 @@ develop の作成・既定ブランチの変更・branch protection も行い、
   `needs-local`(config で別名にしてもよい)— クラウドでは検証できない(ローカル環境・実機が要る)。クラウドのワーカーは
   スキップしてユーザーへ通知し、ローカル実行のワーカーは機械で確かめられる範囲を進める /
   `needs-unity` — Unity Editor でのテスト実行が必要。`checks.unity_ci` を設定したリポジトリではワーカーが実装して CI で検証し、
-  未設定のリポジトリでは `needs-local` と同じ扱い(`docs/onprem-unity-runner.md`)。
+  未設定のリポジトリでは `needs-local` と同じ扱い(`docs/onprem-unity-runner.md`) /
+  `on-hold` — 人間が「今は進めない」と決めた保留。ワーカーは着手せず、問いも出さず、人間にも通知されない。
+  待つ相手を Issue にできない保留(「このリファクタリングが終わるまで」「今期はやらない」)に人間が付け、
+  進めてよくなったら人間が外す(SKILL.md §3「保留(`on-hold`)」)。親の Issue に付ければサブ Issue にも及ぶ。
+  自動マージを予約済みの PR は、次の巡回が予約を解除するまで止まらない(すぐ止めたいときは PR の自動マージを手で解除する)。
   `LINEAR_API_KEY` を置いていない場合はこれらのラベルとリポジトリ名のプロジェクトを手で作る(`needs-unity` は Onboard Repository では作らない)
 - ドキュメントの置き場所(`.claude/rules/git-workflow.md` §7): 開発途中の記録(調査メモ・設計検討・
   後で直す指摘)は Linear の Issue / プロジェクト Document に置き、`README.md` などの集約型ドキュメント
@@ -206,5 +210,5 @@ PAT を用意できない等の理由で Onboard Repository を使えない場�
    `.claude/orchestration.json` にコピーして値を埋める(旧パス `.kiro/orchestration/config.json` も読むが、
    新しく置くなら新パス。ローカルで
    `python3 scripts/onboard/render_config.py --repo owner/name --team <チーム> --out <path>` でも生成できる)
-4. Linear にリポジトリ名のプロジェクトとラベル 2 つを作る
+4. Linear にリポジトリ名のプロジェクトとラベル 3 つ(`needs-human` / `needs-local` / `on-hold`)を作る
 5. `registry/repos.yaml` にエントリを追記して PR を出す

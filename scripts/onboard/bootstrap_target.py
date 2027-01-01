@@ -235,6 +235,7 @@ def effective_config(target: Path) -> dict:
         "project": linear.get("project") or None,
         "needs_human": (labels.get("needs_human") or "").strip() or "needs-human",
         "needs_local": (labels.get("needs_local") or "").strip() or "needs-local",
+        "on_hold": (labels.get("on_hold") or "").strip() or "on-hold",
     }
 
 

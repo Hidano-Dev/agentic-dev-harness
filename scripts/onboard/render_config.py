@@ -8,7 +8,7 @@ bootstrap_target.py 経由で呼ばれる。雛形は
 
 フォームで決めるのはチーム名と外部レビューボットだけで、残りは規約で決める:
 - `linear.project` はリポジトリ名(owner/name の name)と同名
-- `linear.labels.*` は `needs-human` / `needs-local`(変えたければ生成後の config を編集)
+- `linear.labels.*` は `needs-human` / `needs-local` / `on-hold` など雛形の値(変えたければ生成後の config を編集)
 - `checks.fast` は空(空なら linear-worker が CI 定義・package.json 等から推定する)
 """
 from __future__ import annotations

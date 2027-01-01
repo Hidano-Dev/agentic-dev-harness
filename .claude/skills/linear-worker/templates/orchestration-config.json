@@ -9,6 +9,7 @@
       "needs_human": "needs-human",
       "needs_local": "needs-local",
       "needs_unity": "needs-unity",
+      "on_hold": "on-hold",
       "docs_pending": "docs-pending"
     }
   },

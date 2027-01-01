@@ -6,7 +6,7 @@
 - プロジェクト(リポジトリ名と同名)がそのチームに存在すること。無ければチームの
   プロジェクトとして作成する(同名プロジェクトが別チームにだけある場合は、重複を
   作らず失敗してチーム追加を求める)
-- `needs-human` / needs_local ラベルが(ワークスペース共通またはそのチームに)
+- `needs-human` / needs_local / on_hold ラベルが(ワークスペース共通またはそのチームに)
   存在すること。無ければチームラベルとして作成する
 
 認証: 環境変数 LINEAR_API_KEY(個人 API キー。`Authorization: <key>`)。
@@ -32,6 +32,10 @@ LABELS = {
     "needs_local": {
         "description": "ローカル環境・実機が必要。自律ワーカーはスキップしてユーザーへ通知する",
         "color": "#f2c94c",
+    },
+    "on_hold": {
+        "description": "人間が保留にした Issue。自律ワーカー(linear-worker)は着手せず、問いも出さない。外すのは人間",
+        "color": "#95a2b3",
     },
 }
 
@@ -142,6 +146,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--project", default="", help="リポジトリ名と同名のプロジェクト。無ければ作成する")
     ap.add_argument("--needs-human", default="needs-human")
     ap.add_argument("--needs-local", default="needs-local")
+    ap.add_argument("--on-hold", default="on-hold")
     a = ap.parse_args(argv)
 
     try:
@@ -152,7 +157,8 @@ def main(argv: list[str] | None = None) -> int:
             project_state = ensure_project(team["id"], a.project.strip())
             print(f"プロジェクト {a.project.strip()}: {project_state}")
         results = {}
-        for kind, label_name in (("needs_human", a.needs_human), ("needs_local", a.needs_local)):
+        wanted = (("needs_human", a.needs_human), ("needs_local", a.needs_local), ("on_hold", a.on_hold))
+        for kind, label_name in wanted:
             meta = LABELS[kind]
             results[label_name] = ensure_label(team["id"], label_name, meta["description"], meta["color"])
             print(f"ラベル {label_name}: {results[label_name]}")

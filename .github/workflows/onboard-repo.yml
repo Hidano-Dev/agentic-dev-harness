@@ -5,7 +5,7 @@
 # 「ファイルのコピー・項目埋め・台帳登録」に当たる部分を代行する:
 #
 #   1. Linear: チームの存在確認、リポジトリ名と同名のプロジェクトの確認(無ければ作成)、
-#      needs-human / needs-local ラベルの作成(secret LINEAR_API_KEY がある場合のみ。無ければスキップ)
+#      needs-human / needs-local / on-hold ラベルの作成(secret LINEAR_API_KEY がある場合のみ。無ければスキップ)
 #   2. 対象リポジトリ: 配布物(.claude/skills/linear-worker, .claude/rules/git-workflow.md)の同期、
 #      harness-sync.yml / docs-policy.yml の配置、CLAUDE.md への import 行(@.claude/rules/git-workflow.md)、
 #      config(.claude/orchestration.json。旧 .kiro/orchestration/config.json があればそれを使う)の生成 → PR を作成(または default branch へ直接 push)
@@ -13,7 +13,7 @@
 #   4. ジョブサマリに「残りの手作業」と Routine 設定シート(プロンプト本文込み)を出力
 #
 # フォームで決めるのはチーム名・外部レビューボット・PR にするか直接 push か、だけ。
-# 残りは規約で決める(Linear プロジェクト = リポジトリ名、ラベル = needs-human / needs-local、
+# 残りは規約で決める(Linear プロジェクト = リポジトリ名、ラベル = needs-human / needs-local / on-hold、
 # checks.fast は空でワーカーが推定)。変えたい場合は生成後の config.json を編集する。
 #
 # SDD ワークフロー(kiro commands / dev-orchestrator / AGENTS.md)は本ハーネスに含まれない。
@@ -264,12 +264,13 @@ jobs:
           project=$(jq -r '.effective.project // empty' /tmp/bootstrap.json)
           needs_human=$(jq -r '.effective.needs_human // "needs-human"' /tmp/bootstrap.json)
           needs_local=$(jq -r '.effective.needs_local // "needs-local"' /tmp/bootstrap.json)
+          on_hold=$(jq -r '.effective.on_hold // "on-hold"' /tmp/bootstrap.json)
           if [ -z "$team" ]; then
             echo "::error::config.json から linear.team を取得できませんでした"; exit 1
           fi
           python3 scripts/onboard/linear_setup.py \
             --team "$team" --project "$project" \
-            --needs-human "$needs_human" --needs-local "$needs_local" | tee /tmp/linear.log
+            --needs-human "$needs_human" --needs-local "$needs_local" --on-hold "$on_hold" | tee /tmp/linear.log
           echo "note=$(paste -sd '/' /tmp/linear.log | sed 's#/# / #g')" >> "$GITHUB_OUTPUT"
 
       # API キー無しでも config はリポジトリ名のプロジェクトで絞り込むので、プロジェクトが無いと
@@ -282,9 +283,10 @@ jobs:
           project=$(jq -r '.effective.project // empty' /tmp/bootstrap.json)
           needs_human=$(jq -r '.effective.needs_human // "needs-human"' /tmp/bootstrap.json)
           needs_local=$(jq -r '.effective.needs_local // "needs-local"' /tmp/bootstrap.json)
+          on_hold=$(jq -r '.effective.on_hold // "on-hold"' /tmp/bootstrap.json)
           manual="チーム $team に"
           if [ -n "$project" ]; then manual="$manual プロジェクト \`$project\`(リポジトリ名と同名)と"; fi
-          manual="$manual ラベル \`$needs_human\` / \`$needs_local\`"
+          manual="$manual ラベル \`$needs_human\` / \`$needs_local\` / \`$on_hold\`"
           echo "::warning::secret LINEAR_API_KEY が無いため Linear の存在確認・作成をスキップしました。手動で作成してください: $manual"
           echo "note=スキップ(LINEAR_API_KEY 未設定)。手動作成が必要: $manual" >> "$GITHUB_OUTPUT"
           echo "manual=$manual" >> "$GITHUB_OUTPUT"
